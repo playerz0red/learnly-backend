@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+.git/
+.env
+learnly.sqlite*
+Storage/
+*.xcodeproj
+DerivedData/

@@ -1,0 +1,13 @@
+.DS_Store
+/.build
+/.swiftpm/xcode/xcuserdata
+/.swiftpm/configuration/registries.json
+/Packages
+xcuserdata/
+DerivedData/
+.netrc
+
+.env
+learnly.sqlite
+learnly.sqlite-*
+/Storage

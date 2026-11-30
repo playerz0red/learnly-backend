@@ -1,0 +1,849 @@
+openapi: 3.0.3
+info:
+  title: Learnly API
+  version: 1.0.0
+servers:
+  - url: /
+    description: Текущий сервер
+tags:
+  - name: Auth
+    description: Регистрация, вход, токены, сброс пароля, удаление аккаунта
+  - name: GitHub OAuth
+    description: Вход через GitHub (OAuth 2.0 + PKCE)
+  - name: Profile
+    description: Профиль текущего пользователя и публичные профили
+  - name: Courses
+    description: Каталог курсов, уроки и прогресс просмотра
+  - name: Chat
+    description: Чат урока (история, отправка, WebSocket)
+  - name: Shorts
+    description: Короткие вертикальные видео и лайки
+  - name: Files
+    description: Публичные файлы (обложки, аватары, видео шортсов)
+  - name: Service
+    description: Служебные методы
+
+paths:
+  /health:
+    get:
+      tags: [Service]
+      summary: Проверка, что сервер жив
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+
+  /api/v1/auth/signup:
+    post:
+      tags: [Auth]
+      summary: Регистрация по email и паролю
+      description: |
+        Создаёт пользователя и профиль и сразу возвращает сессию (подтверждение email не требуется).
+        Если `displayName` не передан, берётся часть email до `@`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignUpRequest' }
+      responses:
+        '201':
+          description: Пользователь создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: Пользователь с таким email уже существует
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход по email и паролю
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+            example: { email: alice@learnly.test, password: learnly123 }
+      responses:
+        '200':
+          description: Успешный вход
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401':
+          description: Неверный email или пароль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Обновление токенов по refresh-токену
+      description: |
+        Refresh-токен одноразовый: после успешного вызова старый перестаёт работать,
+        в ответе приходит новая пара токенов. Сохраните новый `refreshToken`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: Новая сессия
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401':
+          description: Refresh-токен неверный, уже использован или истёк — нужно войти заново
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход (отзыв всех refresh-токенов пользователя)
+      description: Уже выданный access-токен продолжит работать до истечения срока — клиент должен его удалить.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Готово }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/auth/password/forgot:
+    post:
+      tags: [Auth]
+      summary: Запросить письмо для сброса пароля
+      description: |
+        Всегда отвечает `202`, даже если email не найден. Письмо содержит ссылку
+        `learnly://reset-password?token=...` (настраивается `PASSWORD_RESET_URL`), токен живёт 1 час.
+        В Docker письма видно в Mailpit: http://localhost:8025. При запуске из Xcode письмо печатается в консоль.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email, example: bob@learnly.test }
+      responses:
+        '202': { description: Если такой пользователь есть, письмо отправлено }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/v1/auth/password/reset:
+    post:
+      tags: [Auth]
+      summary: Задать новый пароль по токену из письма
+      description: Все старые refresh-токены пользователя отзываются. В ответе — новая сессия.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token: { type: string, description: Значение параметра token из ссылки в письме }
+                newPassword: { type: string, minLength: 8, maxLength: 72 }
+      responses:
+        '200':
+          description: Пароль изменён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400':
+          description: Токен неверный или истёк, либо пароль короче 8 символов
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/auth/account:
+    delete:
+      tags: [Auth]
+      summary: Удалить свой аккаунт
+      description: |
+        Удаляет пользователя, профиль, прогресс, сообщения, шортсы, лайки (счётчики лайков пересчитываются)
+        и все файлы пользователя (аватар, видео). Действие необратимо.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Аккаунт удалён }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/auth/github/authorize:
+    get:
+      tags: [GitHub OAuth]
+      summary: Шаг 1 — начать вход через GitHub
+      description: |
+        Открывайте этот адрес в `ASWebAuthenticationSession` (callbackURLScheme `learnly`).
+        Сервер перенаправит на github.com, а после входа — на `redirect_to?code=<код>`
+        (или `redirect_to?error=...`, если пользователь отменил вход).
+
+        Требует настроенных `GITHUB_CLIENT_ID` и `GITHUB_CLIENT_SECRET`, иначе отвечает `501`.
+      parameters:
+        - name: redirect_to
+          in: query
+          schema: { type: string, default: 'learnly://auth-callback' }
+          description: Должен входить в список `OAUTH_ALLOWED_REDIRECTS`
+        - name: code_challenge
+          in: query
+          required: true
+          schema: { type: string, minLength: 43 }
+          description: BASE64URL(SHA256(code_verifier)) без `=`
+        - name: code_challenge_method
+          in: query
+          schema: { type: string, enum: [S256], default: S256 }
+      responses:
+        '302': { description: Редирект на github.com }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '501':
+          description: GitHub OAuth не настроен на сервере
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/auth/github/callback:
+    get:
+      tags: [GitHub OAuth]
+      summary: Шаг 2 — колбэк от GitHub (клиент не вызывает)
+      description: Этот адрес указывается как *Authorization callback URL* в настройках OAuth App на GitHub.
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+      responses:
+        '302': { description: 'Редирект на learnly://auth-callback?code=...' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /api/v1/auth/github/token:
+    post:
+      tags: [GitHub OAuth]
+      summary: Шаг 3 — обменять код на токены (PKCE)
+      description: Код одноразовый и живёт 5 минут.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, codeVerifier]
+              properties:
+                code: { type: string, description: Параметр code из learnly://auth-callback }
+                codeVerifier: { type: string, description: Исходная случайная строка, из которой получен code_challenge }
+      responses:
+        '200':
+          description: Успешный вход
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400':
+          description: Код неверный, истёк или code_verifier не совпал
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/me:
+    get:
+      tags: [Profile]
+      summary: Мой профиль
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Profile]
+      summary: Изменить имя
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [displayName]
+              properties:
+                displayName: { type: string, minLength: 1, maxLength: 50, example: Алиса К. }
+      responses:
+        '200':
+          description: Обновлённый профиль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/me/avatar:
+    put:
+      tags: [Profile]
+      summary: Загрузить аватар
+      description: |
+        JPEG или PNG до 2 МБ. Файл сохраняется в `avatars/<user_id>/avatar-<random>.jpg`,
+        старый удаляется. Имя меняется при каждой загрузке, поэтому `AsyncImage` не покажет старую картинку из кеша.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: Обновлённый профиль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedType' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Profile]
+      summary: Удалить аватар
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Обновлённый профиль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/profiles/{profileId}:
+    get:
+      tags: [Profile]
+      summary: Публичный профиль пользователя
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Author' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/courses:
+    get:
+      tags: [Courses]
+      summary: Каталог курсов
+      description: Курсорная пагинация, по умолчанию 20 на страницу, порядок — по дате создания.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: category
+          in: query
+          schema: { $ref: '#/components/schemas/Category' }
+        - name: search
+          in: query
+          description: Поиск по подстроке в названии без учёта регистра
+          schema: { type: string, example: swift }
+        - $ref: '#/components/parameters/Limit20'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница курсов
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/CourseSummary' }
+                  nextCursor: { type: string, nullable: true, description: Передайте в cursor, чтобы получить следующую страницу }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/courses/{courseId}:
+    get:
+      tags: [Courses]
+      summary: Курс с уроками и моим прогрессом
+      description: Уроки отсортированы по `position`. У каждого урока поле `progress` — прогресс текущего пользователя (нет поля — урок не открывали).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: courseId
+          in: path
+          required: true
+          schema: { type: string, format: uuid, example: 00000000-0000-4000-8000-000000000101 }
+      responses:
+        '200':
+          description: Курс
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CourseDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/lessons/{lessonId}/progress:
+    put:
+      tags: [Courses]
+      summary: Сохранить прогресс урока
+      description: Создаёт или обновляет единственную строку прогресса пользователя для урока (upsert).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/LessonId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [positionSec, completed]
+              properties:
+                positionSec: { type: integer, minimum: 0, example: 125 }
+                completed: { type: boolean, example: false }
+      responses:
+        '200':
+          description: Сохранённый прогресс
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LessonProgress' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/me/progress:
+    get:
+      tags: [Courses]
+      summary: «Продолжить просмотр» — мои начатые уроки
+      description: До 30 последних уроков, свежие сверху.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Список
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ContinueWatching' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/lessons/{lessonId}/messages:
+    get:
+      tags: [Chat]
+      summary: История чата урока
+      description: Новые сообщения сверху, по умолчанию 30 на страницу. `nextCursor` ведёт к более старым.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/LessonId'
+        - $ref: '#/components/parameters/Limit30'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница сообщений
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChatMessage' }
+                  nextCursor: { type: string, nullable: true }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Chat]
+      summary: Отправить сообщение
+      description: Автор — всегда текущий пользователь. Сообщение сразу рассылается подписчикам WebSocket этого урока.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/LessonId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 1000, example: Всем привет! }
+      responses:
+        '201':
+          description: Сообщение создано
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/lessons/{lessonId}/chat:
+    get:
+      tags: [Chat]
+      summary: WebSocket чата урока (ws://)
+      description: |
+        **Это WebSocket, Swagger его не вызовет.** Подключение:
+        `ws://localhost:8080/api/v1/lessons/{lessonId}/chat` с заголовком
+        `Authorization: Bearer <accessToken>` (или параметром `?access_token=<token>`).
+
+        События сервера (JSON-текст):
+        ```
+        {"type":"connected","lessonId":"…"}
+        {"type":"message.created","lessonId":"…","message":{ …ChatMessage… }}
+        {"type":"error","reason":"…"}
+        ```
+        Отправить сообщение через сокет (необязательно, можно через POST):
+        ```
+        {"type":"message.send","text":"Привет"}
+        ```
+        Подписчик получает события только своего урока. Сервер шлёт ping каждые 25 секунд.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/LessonId'
+      responses:
+        '101': { description: Switching Protocols — соединение установлено }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/shorts:
+    get:
+      tags: [Shorts]
+      summary: Лента шортсов
+      description: Новые сверху, по умолчанию 10 на страницу. `likedByMe` — поставил ли лайк текущий пользователь.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Limit10'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница шортсов
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Short' }
+                  nextCursor: { type: string, nullable: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Shorts]
+      summary: Загрузить шортс
+      description: |
+        `multipart/form-data`: видео `video/mp4` или `video/quicktime` до 50 МБ и необязательная подпись до 300 символов.
+        Файл сохраняется в `shorts/<user_id>/<short_id>.mp4` — в чужую папку записать нельзя в принципе.
+        Рекомендуем до 60 секунд и 720p.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [video]
+              properties:
+                video: { type: string, format: binary }
+                caption: { type: string, maxLength: 300 }
+      responses:
+        '201':
+          description: Шортс создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Short' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedType' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/shorts/{shortId}:
+    delete:
+      tags: [Shorts]
+      summary: Удалить свой шортс
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ShortId'
+      responses:
+        '204': { description: Удалён вместе с файлом и лайками }
+        '403':
+          description: Это чужой шортс
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/shorts/{shortId}/like:
+    post:
+      tags: [Shorts]
+      summary: Поставить или снять лайк (toggle)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ShortId'
+      responses:
+        '200':
+          description: Новое состояние лайка
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LikeResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /files/{bucket}/{path}:
+    get:
+      tags: [Files]
+      summary: Получить файл (без авторизации)
+      description: |
+        Публичное чтение, чтобы `AVPlayer` и `AsyncImage` могли грузить файлы по ссылке без заголовков.
+        Поддерживаются `Range`-запросы (нужны AVPlayer для mp4). Полные ссылки приходят в полях
+        `coverUrl`, `avatarUrl`, `videoUrl` — собирать их вручную не нужно.
+      parameters:
+        - name: bucket
+          in: path
+          required: true
+          schema: { type: string, enum: [covers, avatars, shorts] }
+        - name: path
+          in: path
+          required: true
+          description: Путь внутри бакета, может содержать `/`
+          schema: { type: string, example: 00000000-0000-4000-8000-000000000003/short-01.mp4 }
+      responses:
+        '200': { description: Файл }
+        '206': { description: Часть файла (Range) }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: accessToken из ответа login / signup / refresh
+
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Значение nextCursor с предыдущей страницы
+      schema: { type: string }
+    Limit10:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 30, default: 10 }
+    Limit20:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 30, default: 20 }
+    Limit30:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 30, default: 30 }
+    LessonId:
+      name: lessonId
+      in: path
+      required: true
+      schema: { type: string, format: uuid, example: 00000000-0000-4000-8000-000000001001 }
+    ShortId:
+      name: shortId
+      in: path
+      required: true
+      schema: { type: string, format: uuid, example: 00000000-0000-4000-8000-000000005001 }
+    ProfileId:
+      name: profileId
+      in: path
+      required: true
+      schema: { type: string, format: uuid, example: 00000000-0000-4000-8000-000000000003 }
+
+  responses:
+    BadRequest:
+      description: Неверные параметры запроса
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Нет токена, токен неверный или истёк (обновите через /auth/refresh)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Не найдено
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooLarge:
+      description: Файл слишком большой
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    UnsupportedType:
+      description: Неподдерживаемый тип файла
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error, reason]
+      properties:
+        error: { type: boolean, example: true }
+        reason: { type: string, example: Invalid email or password. }
+
+    Category:
+      type: string
+      enum: [ios, design, backend]
+
+    SignUpRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: new.user@example.com }
+        password: { type: string, minLength: 8, maxLength: 72, example: password123 }
+        displayName: { type: string, minLength: 1, maxLength: 50, example: Новый студент }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+
+    Session:
+      type: object
+      required: [accessToken, tokenType, expiresIn, expiresAt, refreshToken, user]
+      properties:
+        accessToken: { type: string, description: 'JWT, передавайте в Authorization: Bearer' }
+        tokenType: { type: string, example: bearer }
+        expiresIn: { type: integer, description: Время жизни access-токена в секундах, example: 3600 }
+        expiresAt: { type: string, format: date-time }
+        refreshToken: { type: string, description: Одноразовый токен для /auth/refresh }
+        user: { $ref: '#/components/schemas/Me' }
+
+    Me:
+      type: object
+      required: [id, email, displayName, hasPassword, githubLinked]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        displayName: { type: string, example: Алиса }
+        avatarUrl: { type: string, format: uri, nullable: true }
+        hasPassword: { type: boolean, description: false — аккаунт создан через GitHub }
+        githubLinked: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    Author:
+      type: object
+      required: [id, displayName]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string, example: Борис }
+        avatarUrl: { type: string, format: uri, nullable: true }
+
+    CourseSummary:
+      type: object
+      required: [id, title, description, category, lessonsCount, totalDurationSec]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, example: SwiftUI с нуля }
+        description: { type: string }
+        category: { $ref: '#/components/schemas/Category' }
+        coverUrl: { type: string, format: uri, example: 'http://localhost:8080/files/covers/00000000-0000-4000-8000-000000000101.jpg' }
+        lessonsCount: { type: integer, example: 6 }
+        totalDurationSec: { type: integer, example: 2890 }
+        createdAt: { type: string, format: date-time }
+
+    CourseDetail:
+      type: object
+      required: [id, title, description, category, lessons]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        category: { $ref: '#/components/schemas/Category' }
+        coverUrl: { type: string, format: uri }
+        createdAt: { type: string, format: date-time }
+        lessons:
+          type: array
+          items: { $ref: '#/components/schemas/Lesson' }
+
+    Lesson:
+      type: object
+      required: [id, courseId, title, position, durationSec, hlsUrl]
+      properties:
+        id: { type: string, format: uuid }
+        courseId: { type: string, format: uuid }
+        title: { type: string, example: '@State и @Binding' }
+        position: { type: integer, example: 3 }
+        durationSec: { type: integer, example: 420 }
+        hlsUrl: { type: string, format: uri, description: HLS-поток для AVPlayer }
+        progress:
+          allOf: [{ $ref: '#/components/schemas/LessonProgress' }]
+          nullable: true
+          description: Прогресс текущего пользователя; нет поля — урок не открывали
+
+    LessonProgress:
+      type: object
+      required: [lessonId, positionSec, completed]
+      properties:
+        lessonId: { type: string, format: uuid }
+        positionSec: { type: integer, example: 125 }
+        completed: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+
+    ContinueWatching:
+      type: object
+      required: [lessonId, lessonTitle, lessonPosition, durationSec, hlsUrl, courseId, courseTitle, positionSec, completed]
+      properties:
+        lessonId: { type: string, format: uuid }
+        lessonTitle: { type: string }
+        lessonPosition: { type: integer }
+        durationSec: { type: integer }
+        hlsUrl: { type: string, format: uri }
+        courseId: { type: string, format: uuid }
+        courseTitle: { type: string }
+        coverUrl: { type: string, format: uri }
+        positionSec: { type: integer }
+        completed: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+
+    ChatMessage:
+      type: object
+      required: [id, lessonId, text, author]
+      properties:
+        id: { type: string, format: uuid }
+        lessonId: { type: string, format: uuid }
+        text: { type: string, example: Всем привет! }
+        createdAt: { type: string, format: date-time }
+        author: { $ref: '#/components/schemas/Author' }
+
+    Short:
+      type: object
+      required: [id, videoUrl, likesCount, likedByMe, author]
+      properties:
+        id: { type: string, format: uuid }
+        videoUrl: { type: string, format: uri, example: 'http://localhost:8080/files/shorts/00000000-0000-4000-8000-000000000003/short-01.mp4' }
+        caption: { type: string, nullable: true }
+        likesCount: { type: integer, example: 2 }
+        likedByMe: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        author: { $ref: '#/components/schemas/Author' }
+
+    LikeResult:
+      type: object
+      required: [shortId, liked, likesCount]
+      properties:
+        shortId: { type: string, format: uuid }
+        liked: { type: boolean, description: true — лайк поставлен, false — снят }
+        likesCount: { type: integer }

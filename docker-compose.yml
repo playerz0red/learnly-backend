@@ -1,0 +1,56 @@
+services:
+  app:
+    build: .
+    image: learnly-backend:latest
+    ports:
+      - "8080:8080"
+    environment:
+      DATABASE_URL: postgres://learnly:learnly@db:5432/learnly?sslmode=disable
+      MAILPIT_URL: http://mailpit:8025
+      STORAGE_PATH: /app/Storage
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      JWT_SECRET: ${JWT_SECRET:-}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-3600}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-learnly123}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      OAUTH_ALLOWED_REDIRECTS: ${OAUTH_ALLOWED_REDIRECTS:-learnly://auth-callback}
+      PASSWORD_RESET_URL: ${PASSWORD_RESET_URL:-learnly://reset-password}
+    volumes:
+      - storage:/app/Storage
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: learnly
+      POSTGRES_PASSWORD: learnly
+      POSTGRES_DB: learnly
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U learnly -d learnly"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.34
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+    restart: unless-stopped
+
+volumes:
+  db_data:
+  storage:
