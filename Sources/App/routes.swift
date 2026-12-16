@@ -8,6 +8,7 @@ func routes(_ app: Application) throws {
     }
 
     try app.register(collection: FilesController())
+    try app.register(collection: PasswordResetPageController())
 
     let api = app.grouped("api", "v1")
 

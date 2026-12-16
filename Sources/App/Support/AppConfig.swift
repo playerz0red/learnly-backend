@@ -23,10 +23,13 @@ struct AppConfig: Sendable {
     var githubClientID: String?
     var githubClientSecret: String?
     var allowedRedirects: [String]
-    var passwordResetURL: String
+    var passwordResetURL: String?
+    var appResetDeepLink: String
 
+    var brevoAPIKey: String?
     var mailpitURL: String?
-    var mailFrom: String
+    var mailFrom: String?
+    var mailFromName: String
 
     var githubEnabled: Bool {
         guard let id = githubClientID, let secret = githubClientSecret else { return false }
@@ -70,9 +73,12 @@ struct AppConfig: Sendable {
             githubClientSecret: string("GITHUB_CLIENT_SECRET"),
             allowedRedirects: (string("OAUTH_ALLOWED_REDIRECTS") ?? "learnly://auth-callback")
                 .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
-            passwordResetURL: string("PASSWORD_RESET_URL") ?? "learnly://reset-password",
+            passwordResetURL: string("PASSWORD_RESET_URL"),
+            appResetDeepLink: string("APP_RESET_DEEP_LINK") ?? "learnly://reset-password",
+            brevoAPIKey: string("BREVO_API_KEY"),
             mailpitURL: string("MAILPIT_URL"),
-            mailFrom: string("MAIL_FROM") ?? "no-reply@learnly.test"
+            mailFrom: string("MAIL_FROM"),
+            mailFromName: string("MAIL_FROM_NAME") ?? "Learnly"
         )
     }
 }

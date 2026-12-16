@@ -115,11 +115,26 @@ final class AppTests: XCTestCase {
         let forgot = try await send(.POST, "api/v1/auth/password/forgot", json: ["email": "bob@learnly.test"])
         XCTAssertEqual(forgot.status, .accepted)
         let mail = try XCTUnwrap(mailer.sent.first)
+        XCTAssertTrue(mail.text.contains("http://localhost:8080/reset-password?token="), mail.text)
+        XCTAssertNotNil(mail.html)
         let token = try XCTUnwrap(mail.text.components(separatedBy: "?token=").last?.components(separatedBy: "\n").first)
+
+        let page = try await send(.GET, "reset-password?token=\(token)")
+        XCTAssertEqual(page.status, .ok)
+        XCTAssertEqual(page.headers.first(name: .contentType), "text/html; charset=utf-8")
+        XCTAssertTrue(page.body.string.contains("learnly://reset-password?token=\(token)"))
 
         let reset = try await send(.POST, "api/v1/auth/password/reset", json: ["token": token, "newPassword": "brand-new-pass"])
         XCTAssertEqual(reset.status, .ok, reset.body.string)
         _ = try await login("bob@learnly.test", password: "brand-new-pass")
+    }
+
+    func testResetPageRejectsBadToken() async throws {
+        let page = try await send(.GET, "reset-password?token=%3Cscript%3Ealert(1)%3C%2Fscript%3E")
+        XCTAssertEqual(page.status, .badRequest)
+        XCTAssertFalse(page.body.string.contains("<script>"))
+        let missing = try await send(.GET, "reset-password")
+        XCTAssertEqual(missing.status, .badRequest)
     }
 
     func testCatalogPaginationFilterAndSearch() async throws {

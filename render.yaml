@@ -17,3 +17,7 @@ services:
         value: "8080"
       - key: SEED_DEMO_DATA
         value: "true"
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false

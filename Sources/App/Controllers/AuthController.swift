@@ -94,18 +94,29 @@ struct AuthController: RouteCollection {
             expiresAt: Date().addingTimeInterval(60 * 60)
         ).create(on: req.db)
 
-        let link = "\(req.appConfig.passwordResetURL)?token=\(token)"
+        let base = req.appConfig.passwordResetURL ?? "\(req.baseURL)/reset-password"
+        let link = "\(base)?token=\(token)"
         let mail = Mail(
             to: user.email,
             subject: "Learnly: сброс пароля",
             text: """
-            Здравствуйте!
+            Привет!
 
-            Чтобы задать новый пароль, откройте ссылку на устройстве с приложением Learnly:
+            Чтобы задать новый пароль, открой ссылку на телефоне с приложением Learnly:
             \(link)
 
-            Токен для ручной проверки: \(token)
-            Ссылка действует 1 час. Если вы не запрашивали сброс, просто проигнорируйте письмо.
+            Или вставь токен в приложении вручную: \(token)
+
+            Ссылка действует 1 час. Если ты не просил сброс, просто проигнорируй письмо.
+            """,
+            html: """
+            <div style="font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 16px; color: #1c1c1e; max-width: 480px;">
+              <p>Привет!</p>
+              <p>Чтобы задать новый пароль, открой ссылку на телефоне с приложением Learnly:</p>
+              <p><a href="\(link)" style="display: inline-block; padding: 12px 20px; background: #007aff; color: #ffffff; border-radius: 10px; text-decoration: none;">Сбросить пароль</a></p>
+              <p>Или вставь токен в приложении вручную:<br><code style="font-size: 14px;">\(token)</code></p>
+              <p style="color: #6e6e73; font-size: 14px;">Ссылка действует 1 час. Если ты не просил сброс, просто проигнорируй письмо.</p>
+            </div>
             """
         )
         try await req.application.mailer.send(mail, client: req.client, logger: req.logger)

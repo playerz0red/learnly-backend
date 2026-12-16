@@ -64,14 +64,32 @@ swift run App serve
 
 ### Письма
 
-Настоящие письма никуда не уходят. Письмо для сброса пароля лежит:
+Без настройки настоящие письма никуда не уходят. Письмо для сброса пароля лежит:
 
 - в Docker — в Mailpit: http://localhost:8025
-- в Xcode и терминале — в логе сервера, ищи `✉️ Email to`
+- в Xcode, терминале и на Render — в логе сервера, ищи `✉️ Email to`
 
-### Ссылки `learnly://`
+Чтобы письма приходили на настоящую почту, подключи Brevo. Это бесплатно (300 писем в день) и без карты:
 
-В письме лежит ссылка вида `learnly://reset-password?token=…`. Она открывает приложение, поэтому открывать её нужно в симуляторе. Safari на Mac скажет «address is invalid» — это нормально.
+1. Зарегистрируйся на https://www.brevo.com.
+2. **Senders, domains & dedicated IPs → Senders → Add a sender**: укажи свою почту и подтверди её кодом из письма.
+3. **SMTP & API → API keys → Generate a new API key**, скопируй ключ.
+4. Задай переменные на сервере (на Render: сервис → **Environment**):
+   ```
+   BREVO_API_KEY=xkeysib-...
+   MAIL_FROM=почта-из-шага-2@gmail.com
+   ```
+5. Перезапусти сервер. В логе при старте появится `Email: Brevo (from …)`.
+
+Без своего домена Brevo отправит письмо со своего адреса, и Gmail покажет «via brevosend.com». Иногда такое письмо попадает в спам, проверь эту папку. Если Brevo откажет в отправке, письмо всё равно окажется в логе сервера.
+
+SMTP (Gmail и т.п.) на бесплатном Render не работает: Render блокирует SMTP-порты. Поэтому здесь отправка идёт через HTTPS API Brevo.
+
+### Ссылка из письма
+
+В письме ссылка на страницу сервера: `https://<адрес сервера>/reset-password?token=…`. Почтовые приложения не открывают ссылки `learnly://`, а обычную https-ссылку открывают. На странице есть кнопка «Открыть в приложении» (она ведёт на `learnly://reset-password?token=…`) и сам токен, чтобы скопировать его вручную.
+
+Проверить в симуляторе без почты:
 
 ```bash
 xcrun simctl openurl booted "learnly://reset-password?token=ТОКЕН"
@@ -103,6 +121,7 @@ xcrun simctl openurl booted "learnly://reset-password?token=ТОКЕН"
 | `ACCESS_TOKEN_TTL` | Сколько секунд живёт токен, по умолчанию 3600. Поставь 60, чтобы быстро проверить обновление токена |
 | `PUBLIC_BASE_URL` | Адрес сервера в ссылках на файлы. Нужен для iPhone |
 | `DATABASE_URL` | Postgres вместо SQLite, например `postgres://learnly:learnly@localhost:5432/learnly` (база из `docker compose up -d db`) |
+| `BREVO_API_KEY`, `MAIL_FROM` | Отправлять настоящие письма через Brevo. `MAIL_FROM` — отправитель, подтверждённый в Brevo |
 | `MAILPIT_URL` | Отправлять письма в Mailpit, например `http://localhost:8025` |
 | `JWT_SECRET` | Ключ для подписи токенов. Обязательно задай, если сервером пользуются другие люди |
 | `DEMO_PASSWORD` | Пароль демо-аккаунтов |

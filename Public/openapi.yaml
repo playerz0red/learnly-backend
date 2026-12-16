@@ -129,8 +129,10 @@ paths:
       summary: Запросить письмо для сброса пароля
       description: |
         Всегда отвечает `202`, даже если email не найден. Письмо содержит ссылку
-        `learnly://reset-password?token=...` (настраивается `PASSWORD_RESET_URL`), токен живёт 1 час.
-        В Docker письма видно в Mailpit: http://localhost:8025. При запуске из Xcode письмо печатается в консоль.
+        `https://<сервер>/reset-password?token=...` и сам токен, токен живёт 1 час. Страница по ссылке
+        открывает приложение через `learnly://reset-password?token=...`.
+        С `BREVO_API_KEY` письмо приходит на настоящую почту, в Docker — в Mailpit (http://localhost:8025),
+        иначе печатается в лог сервера.
       requestBody:
         required: true
         content:

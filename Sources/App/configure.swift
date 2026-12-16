@@ -43,8 +43,16 @@ func configure(_ app: Application, config: AppConfig) async throws {
     app.fileStorage = FileStorage(root: config.storagePath)
     try app.fileStorage.prepareBuckets()
     app.chatHub = ChatHub()
-    if let mailpit = config.mailpitURL {
-        app.mailer = MailpitMailer(baseURL: mailpit, from: config.mailFrom)
+    if let brevoKey = config.brevoAPIKey {
+        if let from = config.mailFrom {
+            app.mailer = BrevoMailer(apiKey: brevoKey, fromEmail: from, fromName: config.mailFromName)
+            app.logger.notice("Email: Brevo (from \(from))")
+        } else {
+            app.mailer = LogMailer()
+            app.logger.warning("BREVO_API_KEY is set but MAIL_FROM is not. Set MAIL_FROM to the sender verified in Brevo. Emails go to the log for now.")
+        }
+    } else if let mailpit = config.mailpitURL {
+        app.mailer = MailpitMailer(baseURL: mailpit, from: config.mailFrom ?? "no-reply@learnly.test")
     } else {
         app.mailer = LogMailer()
     }

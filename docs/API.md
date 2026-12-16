@@ -140,10 +140,12 @@ Access-токен формально живёт до истечения срок
 ```
 
 Всегда `202` (чтобы нельзя было узнать, зарегистрирован ли email). Если пользователь есть, уходит письмо
-со ссылкой `learnly://reset-password?token=<token>` (живёт 1 час).
+со ссылкой `https://<сервер>/reset-password?token=<token>` и самим токеном (живёт 1 час). Страница по ссылке
+открывает приложение через `learnly://reset-password?token=<token>` и показывает токен для ручного ввода.
 
+- С `BREVO_API_KEY` и `MAIL_FROM` — письмо приходит на настоящую почту (может попасть в спам).
 - Docker: письмо — в Mailpit, http://localhost:8025.
-- Xcode / `swift run`: письмо печатается в консоль сервера.
+- Без настройки (Xcode, `swift run`, Render): письмо печатается в лог сервера.
 - Открыть ссылку в симуляторе: `xcrun simctl openurl booted "learnly://reset-password?token=..."`.
 
 ### `POST /api/v1/auth/password/reset` — новый пароль
