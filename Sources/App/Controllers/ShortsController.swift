@@ -13,8 +13,11 @@ struct ShortsController: RouteCollection {
 
     @Sendable
     func feed(req: Request) async throws -> CursorPage<ShortDTO> {
+        try await Self.feed(page: PageRequest(req, defaultLimit: 10), req: req)
+    }
+
+    static func feed(page: PageRequest, req: Request) async throws -> CursorPage<ShortDTO> {
         let userID = try req.currentUserID
-        let page = try PageRequest(req, defaultLimit: 10)
         let shorts = try await Short.query(on: req.db)
             .with(\.$author)
             .paginate(after: page.cursor, direction: .descending)
@@ -57,8 +60,12 @@ struct ShortsController: RouteCollection {
 
     @Sendable
     func delete(req: Request) async throws -> HTTPStatus {
+        try await Self.delete(shortID: req.parameters.require("shortID", as: UUID.self), req: req)
+        return .noContent
+    }
+
+    static func delete(shortID: UUID, req: Request) async throws {
         let userID = try req.currentUserID
-        let shortID = try req.parameters.require("shortID", as: UUID.self)
         guard let short = try await Short.find(shortID, on: req.db) else {
             throw Abort(.notFound, reason: "Short not found.")
         }
@@ -67,13 +74,15 @@ struct ShortsController: RouteCollection {
         }
         try await short.delete(on: req.db)
         req.fileStorage.delete(short.videoPath)
-        return .noContent
     }
 
     @Sendable
     func toggleLike(req: Request) async throws -> LikeResultDTO {
+        try await Self.toggleLike(shortID: req.parameters.require("shortID", as: UUID.self), req: req)
+    }
+
+    static func toggleLike(shortID: UUID, req: Request) async throws -> LikeResultDTO {
         let userID = try req.currentUserID
-        let shortID = try req.parameters.require("shortID", as: UUID.self)
         guard try await Short.find(shortID, on: req.db) != nil else {
             throw Abort(.notFound, reason: "Short not found.")
         }

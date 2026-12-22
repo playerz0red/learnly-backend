@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Learnly API — GraphiQL</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/graphiql@3.9.0/graphiql.min.css">
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; flex-direction: column; font-family: -apple-system, Helvetica, Arial, sans-serif; }
+    #login { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: #1f2937; color: #f9fafb; font-size: 14px; }
+    #login input { padding: 6px 8px; border: 0; border-radius: 6px; font-size: 14px; width: 190px; max-width: 100%; box-sizing: border-box; }
+    #login button { padding: 6px 14px; border: 0; border-radius: 6px; background: #e10098; color: #fff; font-size: 14px; cursor: pointer; }
+    #graphiql { flex: 1; min-height: 0; }
+  </style>
+</head>
+<body>
+  <form id="login">
+    <input id="email" type="email" value="alice@learnly.test" aria-label="Email" autocomplete="username">
+    <input id="password" type="password" value="learnly123" aria-label="Пароль" autocomplete="current-password">
+    <button type="submit">Войти</button>
+    <span id="status" role="status">Вхожу…</span>
+  </form>
+  <div id="graphiql"></div>
+  <script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/graphiql@3.9.0/graphiql.min.js"></script>
+  <script>
+    let token = null;
+    const status = document.getElementById("status");
+
+    async function login() {
+      status.textContent = "Вхожу…";
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      try {
+        const response = await fetch("/api/v1/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+        const body = await response.json();
+        token = response.ok ? body.accessToken : null;
+        status.textContent = response.ok ? `Вошёл: ${body.user.displayName}` : `Не вошёл: ${body.reason}`;
+      } catch {
+        token = null;
+        status.textContent = "Сервер не отвечает";
+      }
+      return token !== null;
+    }
+
+    let ready = login();
+    document.getElementById("login").addEventListener("submit", (event) => {
+      event.preventDefault();
+      ready = login();
+    });
+
+    function send(params, headers) {
+      return fetch("/graphql", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...headers,
+        },
+        body: JSON.stringify(params),
+      });
+    }
+
+    async function fetcher(params, options) {
+      await ready;
+      const headers = (options && options.headers) || {};
+      let response = await send(params, headers);
+      if (response.status === 401 && !headers.Authorization) {
+        ready = login();
+        if (await ready) response = await send(params, headers);
+      }
+      return response.json();
+    }
+
+    const lesson = JSON.stringify({ lessonId: "00000000-0000-4000-8000-000000001003" }, null, 2);
+    const defaultTabs = [
+      { query: `# 1. Каталог курсов
+query Courses($category: CourseCategory, $after: String) {
+  courses(first: 4, category: $category, after: $after) {
+    edges {
+      node { id title category coverUrl lessonsCount }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}` },
+      { query: `# 2. Курс с уроками и моим прогрессом
+query Course($id: ID!) {
+  course(id: $id) {
+    title
+    description
+    lessons {
+      id position title hlsUrl
+      progress { positionSec completed }
+    }
+  }
+}`, variables: JSON.stringify({ id: "00000000-0000-4000-8000-000000000101" }, null, 2) },
+      { query: `# 3. Сохранить прогресс урока
+mutation SaveProgress($lessonId: ID!) {
+  saveProgress(lessonId: $lessonId, positionSec: 125) {
+    id
+    progress { positionSec completed updatedAt }
+  }
+}`, variables: lesson },
+      { query: `# 4. Продолжить просмотр
+query ContinueWatching {
+  continueWatching {
+    course { title coverUrl }
+    lesson { id title durationSec progress { positionSec } }
+  }
+}` },
+      { query: `# 5. Чат урока
+query Messages($lessonId: ID!, $after: String) {
+  messages(lessonId: $lessonId, first: 10, after: $after) {
+    edges {
+      node { id text createdAt author { displayName avatarUrl } }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}`, variables: JSON.stringify({ lessonId: "00000000-0000-4000-8000-000000001001" }, null, 2) },
+    ];
+
+    ReactDOM.createRoot(document.getElementById("graphiql")).render(
+      React.createElement(GraphiQL, { fetcher, defaultTabs, defaultEditorToolsVisibility: "variables" })
+    );
+  </script>
+</body>
+</html>

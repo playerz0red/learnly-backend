@@ -13,28 +13,12 @@ struct CourseController: RouteCollection {
     @Sendable
     func listCourses(req: Request) async throws -> CursorPage<CourseSummaryDTO> {
         let page = try PageRequest(req, defaultLimit: 20)
-        let query = Course.query(on: req.db).with(\.$lessons)
-
-        if let category = try req.query.get(String?.self, at: "category"), !category.isEmpty {
-            guard CourseCategory(rawValue: category) != nil else {
-                let allowed = CourseCategory.allCases.map(\.rawValue).joined(separator: ", ")
-                throw Abort(.badRequest, reason: "Unknown category '\(category)'. Allowed: \(allowed).")
-            }
-            query.filter(\.$category == category)
-        }
-        if let search = try req.query.get(String?.self, at: "search")?.trimmed, !search.isEmpty {
-            let pattern = "%" + search.lowercased()
-                .replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "%", with: "\\%")
-                .replacingOccurrences(of: "_", with: "\\_") + "%"
-            query.filter(.sql(embed: "lower(\(ident: Course.schema).\(ident: "title")) LIKE \(bind: pattern) ESCAPE '\\'"))
-        }
-
-        let courses = try await query
-            .paginate(after: page.cursor, direction: .ascending)
-            .limit(page.limit + 1)
-            .all()
-
+        let courses = try await Self.findCourses(
+            page: page,
+            category: req.query.get(String?.self, at: "category"),
+            search: req.query.get(String?.self, at: "search"),
+            on: req.db
+        )
         return try courses.page(limit: page.limit, id: \.id) { course in
             CourseSummaryDTO(
                 id: try course.requireID(),
@@ -49,53 +33,99 @@ struct CourseController: RouteCollection {
         }
     }
 
+    static func findCourses(
+        page: PageRequest, category: String?, search: String?, on db: any Database
+    ) async throws -> [Course] {
+        let query = Course.query(on: db).with(\.$lessons)
+
+        if let category, !category.isEmpty {
+            guard CourseCategory(rawValue: category) != nil else {
+                let allowed = CourseCategory.allCases.map(\.rawValue).joined(separator: ", ")
+                throw Abort(.badRequest, reason: "Unknown category '\(category)'. Allowed: \(allowed).")
+            }
+            query.filter(\.$category == category)
+        }
+        if let search = search?.trimmed, !search.isEmpty {
+            let pattern = "%" + search.lowercased()
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "%", with: "\\%")
+                .replacingOccurrences(of: "_", with: "\\_") + "%"
+            query.filter(.sql(embed: "lower(\(ident: Course.schema).\(ident: "title")) LIKE \(bind: pattern) ESCAPE '\\'"))
+        }
+
+        return try await query
+            .paginate(after: page.cursor, direction: .ascending)
+            .limit(page.limit + 1)
+            .all()
+    }
+
     @Sendable
     func getCourse(req: Request) async throws -> CourseDetailDTO {
-        let userID = try req.currentUserID
         let courseID = try req.parameters.require("courseID", as: UUID.self)
-        guard let course = try await Course.find(courseID, on: req.db) else {
+        guard let course = try await Self.courseDetail(id: courseID, req: req) else {
             throw Abort(.notFound, reason: "Course not found.")
         }
-        let lessons = try await Lesson.query(on: req.db)
-            .filter(\.$course.$id == courseID)
-            .sort(\.$position, .ascending)
-            .all()
-        let lessonIDs = try lessons.map { try $0.requireID() }
+        return course
+    }
+
+    static func courseDetail(id: UUID, req: Request) async throws -> CourseDetailDTO? {
+        let course = try await Course.query(on: req.db).filter(\.$id == id).with(\.$lessons).first()
+        guard let course else { return nil }
+        return try await courseDetails([course], req: req).first
+    }
+
+    static func courseDetails(_ courses: [Course], req: Request) async throws -> [CourseDetailDTO] {
+        let userID = try req.currentUserID
+        let lessonIDs = try courses.flatMap(\.lessons).map { try $0.requireID() }
         let progress = try await LessonProgress.query(on: req.db)
             .filter(\.$userID == userID)
             .filter(\.$lesson.$id ~~ lessonIDs)
             .all()
         let progressByLesson = Dictionary(progress.map { ($0.$lesson.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-        return CourseDetailDTO(
-            id: courseID,
-            title: course.title,
-            description: course.description,
-            category: course.category,
-            coverUrl: req.fileURL(course.coverPath),
-            createdAt: course.createdAt,
-            lessons: try lessons.map { lesson in
-                let lessonID = try lesson.requireID()
-                return LessonDTO(
-                    id: lessonID,
-                    courseId: courseID,
-                    title: lesson.title,
-                    position: lesson.position,
-                    durationSec: lesson.durationSec,
-                    hlsUrl: lesson.hlsURL,
-                    progress: progressByLesson[lessonID].map(Self.progressDTO)
-                )
-            }
+        return try courses.map { course in
+            let courseID = try course.requireID()
+            return CourseDetailDTO(
+                id: courseID,
+                title: course.title,
+                description: course.description,
+                category: course.category,
+                coverUrl: req.fileURL(course.coverPath),
+                createdAt: course.createdAt,
+                lessons: try course.lessons.sorted { $0.position < $1.position }.map { lesson in
+                    try lessonDTO(lesson, progress: progressByLesson[lesson.requireID()].map(progressDTO))
+                }
+            )
+        }
+    }
+
+    static func lessonDTO(_ lesson: Lesson, progress: LessonProgressDTO?) throws -> LessonDTO {
+        LessonDTO(
+            id: try lesson.requireID(),
+            courseId: lesson.$course.id,
+            title: lesson.title,
+            position: lesson.position,
+            durationSec: lesson.durationSec,
+            hlsUrl: lesson.hlsURL,
+            progress: progress
         )
     }
 
     @Sendable
     func saveProgress(req: Request) async throws -> LessonProgressDTO {
-        let userID = try req.currentUserID
         let lessonID = try req.parameters.require("lessonID", as: UUID.self)
         let body = try req.content.decode(SaveProgressRequest.self)
-        guard body.positionSec >= 0 else {
-            throw Abort(.badRequest, reason: "positionSec must be >= 0.")
+        return try await Self.saveProgress(
+            lessonID: lessonID, positionSec: body.positionSec, completed: body.completed, req: req
+        )
+    }
+
+    static func saveProgress(
+        lessonID: UUID, positionSec: Int, completed: Bool, req: Request
+    ) async throws -> LessonProgressDTO {
+        let userID = try req.currentUserID
+        guard (0...Int(Int32.max)).contains(positionSec) else {
+            throw Abort(.badRequest, reason: "positionSec must be between 0 and \(Int32.max).")
         }
         guard try await Lesson.find(lessonID, on: req.db) != nil else {
             throw Abort(.notFound, reason: "Lesson not found.")
@@ -106,14 +136,18 @@ struct CourseController: RouteCollection {
             .filter(\.$lesson.$id == lessonID)
             .first()
             ?? LessonProgress(userID: userID, lessonID: lessonID, positionSec: 0, completed: false)
-        progress.positionSec = body.positionSec
-        progress.completed = body.completed
+        progress.positionSec = positionSec
+        progress.completed = completed
         try await progress.save(on: req.db)
-        return Self.progressDTO(progress)
+        return progressDTO(progress)
     }
 
     @Sendable
     func continueWatching(req: Request) async throws -> [ContinueWatchingDTO] {
+        try await Self.startedLessons(req: req)
+    }
+
+    static func startedLessons(req: Request) async throws -> [ContinueWatchingDTO] {
         let userID = try req.currentUserID
         let items = try await LessonProgress.query(on: req.db)
             .filter(\.$userID == userID)

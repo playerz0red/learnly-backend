@@ -11,8 +11,15 @@ struct ChatController: RouteCollection {
 
     @Sendable
     func history(req: Request) async throws -> CursorPage<ChatMessageDTO> {
-        let lessonID = try await requireLesson(req)
-        let page = try PageRequest(req, defaultLimit: 30)
+        try await Self.history(
+            lessonID: req.parameters.require("lessonID", as: UUID.self),
+            page: PageRequest(req, defaultLimit: 30),
+            req: req
+        )
+    }
+
+    static func history(lessonID: UUID, page: PageRequest, req: Request) async throws -> CursorPage<ChatMessageDTO> {
+        try await requireLesson(lessonID, on: req.db)
         let messages = try await ChatMessage.query(on: req.db)
             .filter(\.$lessonID == lessonID)
             .with(\.$author)
@@ -24,7 +31,7 @@ struct ChatController: RouteCollection {
 
     @Sendable
     func send(req: Request) async throws -> Response {
-        let lessonID = try await requireLesson(req)
+        let lessonID = try req.parameters.require("lessonID", as: UUID.self)
         let text = try req.content.decode(SendMessageRequest.self).text
         let message = try await Self.createMessage(lessonID: lessonID, userID: try req.currentUserID, text: text, req: req)
         return try await message.encodeResponse(status: .created, for: req)
@@ -33,7 +40,8 @@ struct ChatController: RouteCollection {
     @Sendable
     func connect(req: Request, socket: WebSocket) async {
         guard let userID = try? req.currentUserID,
-              let lessonID = try? await requireLesson(req)
+              let lessonID = try? req.parameters.require("lessonID", as: UUID.self),
+              (try? await Self.requireLesson(lessonID, on: req.db)) != nil
         else {
             try? await socket.send(ChatEvent.error("Lesson not found or not authorized.").json)
             try? await socket.close(code: .policyViolation)
@@ -78,6 +86,7 @@ struct ChatController: RouteCollection {
         guard (1...1000).contains(text.count) else {
             throw Abort(.badRequest, reason: "text must be 1...1000 characters.")
         }
+        try await requireLesson(lessonID, on: req.db)
         let message = ChatMessage(lessonID: lessonID, userID: userID, text: text)
         try await message.create(on: req.db)
         try await message.$author.load(on: req.db)
@@ -86,12 +95,10 @@ struct ChatController: RouteCollection {
         return dto
     }
 
-    private func requireLesson(_ req: Request) async throws -> UUID {
-        let lessonID = try req.parameters.require("lessonID", as: UUID.self)
-        guard try await Lesson.find(lessonID, on: req.db) != nil else {
+    static func requireLesson(_ lessonID: UUID, on db: any Database) async throws {
+        guard try await Lesson.find(lessonID, on: db) != nil else {
             throw Abort(.notFound, reason: "Lesson not found.")
         }
-        return lessonID
     }
 }
 

@@ -9,6 +9,7 @@ func routes(_ app: Application) throws {
 
     try app.register(collection: FilesController())
     try app.register(collection: PasswordResetPageController())
+    try app.register(collection: GraphQLController())
 
     let api = app.grouped("api", "v1")
 

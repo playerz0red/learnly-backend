@@ -1,7 +1,7 @@
 # Learnly API — справочник
 
 Базовый адрес: `http://localhost:8080`. Интерактивная версия — **Swagger UI: http://localhost:8080/docs**
-(спецификация: `/openapi.yaml`).
+(спецификация: `/openapi.yaml`). Курсы, чат, шортсы и профиль доступны и через GraphQL — см. [GRAPHQL.md](GRAPHQL.md).
 
 - [Общие правила](#общие-правила)
 - [Авторизация](#авторизация) — signup, login, refresh, logout, сброс пароля, удаление аккаунта

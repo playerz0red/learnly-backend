@@ -58,6 +58,14 @@ check "повторное сохранение обновляет ту же ст
 check "Борис не видит прогресс Алисы" \
   "$(curl -s "$API/courses/$COURSE_ID" -H "Authorization: Bearer $BOB" | json "[l for l in d['lessons'] if l.get('progress')]")" "[]"
 
+echo "• GraphQL"
+gql() { curl -s -X POST "$BASE/graphql" -H 'Content-Type: application/json' -H "Authorization: Bearer $1" -d "$2"; }
+check "курс с уроками и тем же прогрессом, что в REST" \
+  "$(gql "$ALICE" "{\"query\":\"{course(id:\\\"$COURSE_ID\\\"){lessons{progress{positionSec}}}}\"}" | json "d['data']['course']['lessons'][2]['progress']['positionSec']")" 42
+check "без токена → 401" "$(status -X POST "$BASE/graphql" -H 'Content-Type: application/json' -d '{"query":"{me{id}}"}')" 401
+check "GET /schema.graphql" "$(status "$BASE/schema.graphql")" 200
+check "GET /graphiql/" "$(status "$BASE/graphiql/")" 200
+
 echo "• Чат"
 MSG=$(curl -s -X POST "$API/lessons/$LESSON_ID/messages" -H "Authorization: Bearer $BOB" -H 'Content-Type: application/json' -d '{"text":"Привет из smoke-теста"}')
 check "сообщение создаётся от имени автора токена" "$(echo "$MSG" | json "d['author']['displayName']")" "Борис"

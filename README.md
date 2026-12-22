@@ -30,7 +30,9 @@ swift run App serve
 
 - сервер — http://localhost:8080
 - Swagger, где можно потыкать все запросы, — http://localhost:8080/docs
-- все эндпоинты с примерами — [docs/API.md](docs/API.md)
+- GraphiQL, то же самое для GraphQL, — http://localhost:8080/graphiql/
+- все REST-эндпоинты с примерами — [docs/API.md](docs/API.md)
+- GraphQL: запросы, флоу и настройка Apollo — [docs/GRAPHQL.md](docs/GRAPHQL.md)
 
 ## Демо-аккаунты
 
@@ -61,6 +63,8 @@ swift run App serve
 4. Перезапусти сервер. Если в логе пропала строка `GitHub OAuth is disabled`, всё готово.
 
 Адрес с `localhost` работает только из симулятора. Для iPhone заведи второй OAuth App, где вместо `localhost` стоит IP твоего Mac.
+
+Для сервера на Render нужен свой OAuth App: в обоих адресах вместо `http://localhost:8080` укажи адрес сервера, например `https://learnly-backend-ydxa.onrender.com`. Ключи добавь в Render: сервис → **Environment**.
 
 ### Письма
 
@@ -147,9 +151,10 @@ swift test                # тесты, сервер запускать не н�
 
 ```
 Sources/App/Controllers   эндпоинты
+Sources/App/GraphQL       схема GraphQL
 Sources/App/Models        таблицы
 Sources/App/Migrations    схема базы и демо-данные
-Public/                   Swagger и openapi.yaml
+Public/                   Swagger, GraphiQL и openapi.yaml
 Seed/media/               обложки и видео для демо-данных
 scripts/                  smoke-test.sh и генератор демо-видео
 ```

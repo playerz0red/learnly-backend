@@ -14,12 +14,18 @@ struct PageRequest {
     static let maxLimit = 30
 
     init(_ request: Request, defaultLimit: Int) throws {
-        let rawLimit = try request.query.get(Int?.self, at: "limit") ?? defaultLimit
+        try self.init(
+            limit: request.query.get(Int?.self, at: "limit") ?? defaultLimit,
+            cursor: request.query.get(String?.self, at: "cursor")
+        )
+    }
+
+    init(limit rawLimit: Int, cursor rawCursor: String?, limitName: String = "limit") throws {
         guard (1...Self.maxLimit).contains(rawLimit) else {
-            throw Abort(.badRequest, reason: "limit must be between 1 and \(Self.maxLimit).")
+            throw Abort(.badRequest, reason: "\(limitName) must be between 1 and \(Self.maxLimit).")
         }
         limit = rawLimit
-        if let rawCursor = try request.query.get(String?.self, at: "cursor"), !rawCursor.isEmpty {
+        if let rawCursor, !rawCursor.isEmpty {
             guard let id = UUID(uuidString: rawCursor) else {
                 throw Abort(.badRequest, reason: "Invalid cursor.")
             }

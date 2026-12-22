@@ -145,6 +145,11 @@ struct AuthController: RouteCollection {
 
     @Sendable
     func deleteAccount(req: Request) async throws -> HTTPStatus {
+        try await Self.deleteCurrentUser(req: req)
+        return .noContent
+    }
+
+    static func deleteCurrentUser(req: Request) async throws {
         let userID = try req.currentUserID
         guard let user = try await User.find(userID, on: req.db) else {
             throw Abort(.notFound)
@@ -158,7 +163,6 @@ struct AuthController: RouteCollection {
             }
         }
         req.fileStorage.deleteUserFiles(userID: userID)
-        return .noContent
     }
 
     static func defaultDisplayName(email: String) -> String {

@@ -1,5 +1,5 @@
 {
-  "originHash" : "d0126a8c1b81fbca321026c3448029ddf5a8091d9e8528554aaef372a0d28d54",
+  "originHash" : "29cfdf65bf90df1420bdfed033a3f28a4470c63ecdbc33757f1c149a6e5f3f79",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -62,6 +62,24 @@
       "state" : {
         "revision" : "e227d94dc3fe7099a096ac2ca28cad1f69bd8d5b",
         "version" : "4.9.0"
+      }
+    },
+    {
+      "identity" : "graphiti",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/GraphQLSwift/Graphiti.git",
+      "state" : {
+        "revision" : "3ec7bf90d9884324852af9d96d2ce5aa60e02cde",
+        "version" : "3.1.0"
+      }
+    },
+    {
+      "identity" : "graphql",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/GraphQLSwift/GraphQL.git",
+      "state" : {
+        "revision" : "d45529c29041638915c6efc0bc5f9a832ebbb34b",
+        "version" : "4.4.0"
       }
     },
     {
