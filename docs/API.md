@@ -1,16 +1,20 @@
 # Learnly API — справочник
 
-Базовый адрес: `http://localhost:8080`. Интерактивная версия — **Swagger UI: http://localhost:8080/docs**
-(спецификация: `/openapi.yaml`). Курсы, чат, шортсы и профиль доступны и через GraphQL — см. [GRAPHQL.md](GRAPHQL.md).
+Базовый адрес: `https://learnly-backend-ydxa.onrender.com`. Попробовать запросы в браузере — [Swagger](https://learnly-backend-ydxa.onrender.com/docs/).
+
+Курсы, чат, шортсы и профиль доступны и через GraphQL, см. [GRAPHQL.md](GRAPHQL.md). Если сервер запущен у тебя, вместо адреса выше подставь `http://localhost:8080`.
 
 - [Общие правила](#общие-правила)
 - [Авторизация](#авторизация) — signup, login, refresh, logout, сброс пароля, удаление аккаунта
 - [Вход через GitHub (PKCE)](#вход-через-github-pkce)
 - [Профиль](#профиль)
 - [Курсы и прогресс](#курсы-и-прогресс)
-- [Чат урока](#чат-урока) — история, отправка, WebSocket
+- [Чат урока](#чат-урока) — история, отправка, [WebSocket](#websocket-чата)
 - [Шортсы](#шортсы)
 - [Файлы](#файлы)
+- [Служебное](#служебное)
+
+🔒 — нужен токен.
 
 ---
 
@@ -21,8 +25,8 @@
 | Формат | JSON (`Content-Type: application/json`), загрузка файлов — `multipart/form-data` |
 | Ключи | camelCase: `coverUrl`, `likesCount`, `positionSec` |
 | Даты | ISO 8601 без долей секунды: `"2026-11-27T12:50:50Z"` → `JSONDecoder.dateDecodingStrategy = .iso8601` |
-| id | UUID-строки. Демо-данные: `00000000-0000-4000-8000-…`, новые — обычные UUID (верхний регистр). Сравнивайте как `UUID`, а не как строки |
-| `null` | Поля без значения **не передаются** (`avatarUrl`, `caption`, `progress`, `nextCursor`). Объявляйте их опциональными |
+| id | UUID-строки. Демо-данные: `00000000-0000-4000-8000-…`, новые — обычные UUID (верхний регистр). Сравнивай как `UUID`, а не как строки |
+| `null` | Поля без значения **не передаются** (`avatarUrl`, `caption`, `progress`, `nextCursor`). Объявляй их опциональными |
 | Авторизация | `Authorization: Bearer <accessToken>` — на всех `/api/v1/*`, кроме методов входа и регистрации |
 | Ошибки | HTTP-статус + `{"error": true, "reason": "Понятное описание"}` |
 
@@ -32,7 +36,7 @@
 | --- | --- |
 | `200` / `201` / `202` / `204` | Успех (201 — создан объект, 202 — принято, 204 — без тела) |
 | `400` | Неверные данные: валидация, неизвестная категория, `limit` вне 1…30 |
-| `401` | Нет токена, токен неверный или истёк → обновите через `/auth/refresh` |
+| `401` | Нет токена, токен неверный или истёк → обнови через `/auth/refresh` |
 | `403` | Нельзя трогать чужое (например, удалить чужой шортс) |
 | `404` | Нет такого курса/урока/шортса/файла |
 | `409` | Email уже зарегистрирован |
@@ -52,7 +56,7 @@ GET /api/v1/courses?limit=20&cursor=00000000-0000-4000-8000-000000000120
 → { "items": [...] }          ← поля nextCursor нет: это последняя страница
 ```
 
-`limit` — от 1 до 30. Курсор непрозрачный: просто передавайте то, что пришло. Новые записи, появившиеся
+`limit` — от 1 до 30. Курсор непрозрачный: просто передавай то, что пришло. Новые записи, появившиеся
 между запросами, не ломают пагинацию (в отличие от `offset`).
 
 | Список | Порядок | `limit` по умолчанию |
@@ -87,8 +91,8 @@ GET /api/v1/courses?limit=20&cursor=00000000-0000-4000-8000-000000000120
 }
 ```
 
-- **accessToken** — JWT на 1 час (`ACCESS_TOKEN_TTL`). Храните в памяти/Keychain, шлите в `Authorization`.
-- **refreshToken** — 30 дней, **одноразовый**: каждый `/auth/refresh` выдаёт новую пару, старый refresh перестаёт работать. Храните в Keychain.
+- **accessToken** — JWT на 1 час (`ACCESS_TOKEN_TTL`). Храни в памяти/Keychain, шли в `Authorization`.
+- **refreshToken** — 30 дней, **одноразовый**: каждый `/auth/refresh` выдаёт новую пару, старый refresh перестаёт работать. Храни в Keychain.
 
 ### `POST /api/v1/auth/signup` — регистрация
 
@@ -105,7 +109,7 @@ GET /api/v1/courses?limit=20&cursor=00000000-0000-4000-8000-000000000120
 Ответ `201` — сессия (подтверждение email не нужно). Ошибки: `400` (валидация), `409` (email занят).
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/auth/signup \
+curl -X POST https://learnly-backend-ydxa.onrender.com/api/v1/auth/signup \
   -H 'Content-Type: application/json' \
   -d '{"email":"new.user@example.com","password":"password123"}'
 ```
@@ -124,14 +128,14 @@ curl -X POST http://localhost:8080/api/v1/auth/signup \
 { "refreshToken": "ChsQpkWOzOk-fl7EdrQncZwlpLA7awoG7ALcyTYmG4Q" }
 ```
 
-Ответ `200` — новая сессия. `401` — refresh неверный, уже использован или истёк: отправьте пользователя на экран входа.
+Ответ `200` — новая сессия. `401` — refresh неверный, уже использован или истёк: отправь пользователя на экран входа.
 
-> Проверить обновление токена: запустите сервер с `ACCESS_TOKEN_TTL=300` — access будет жить 5 минут.
+> Проверить обновление без ожидания: испорти в приложении сохранённый `accessToken`, и сервер ответит `401`. Или запусти свой сервер с `ACCESS_TOKEN_TTL=60`.
 
 ### `POST /api/v1/auth/logout` — выход 🔒
 
 Отзывает все refresh-токены пользователя (выход на всех устройствах). Ответ `204`.
-Access-токен формально живёт до истечения срока — просто удалите его на клиенте.
+Access-токен формально живёт до истечения срока — просто удали его на клиенте.
 
 ### `POST /api/v1/auth/password/forgot` — письмо для сброса пароля
 
@@ -143,10 +147,9 @@ Access-токен формально живёт до истечения срок
 со ссылкой `https://<сервер>/reset-password?token=<token>` и самим токеном (живёт 1 час). Страница по ссылке
 открывает приложение через `learnly://reset-password?token=<token>` и показывает токен для ручного ввода.
 
-- С `BREVO_API_KEY` и `MAIL_FROM` — письмо приходит на настоящую почту (может попасть в спам).
-- Docker: письмо — в Mailpit, http://localhost:8025.
-- Без настройки (Xcode, `swift run`, Render): письмо печатается в лог сервера.
+- Проверяй на аккаунте со своей почтой: адреса демо-аккаунтов ненастоящие. Письмо может попасть в спам.
 - Открыть ссылку в симуляторе: `xcrun simctl openurl booted "learnly://reset-password?token=..."`.
+- Если сервер запущен у тебя, письмо лежит в Mailpit или в логе, см. [SERVER.md](SERVER.md#письма).
 
 ### `POST /api/v1/auth/password/reset` — новый пароль
 
@@ -160,50 +163,74 @@ Access-токен формально живёт до истечения срок
 ### `DELETE /api/v1/auth/account` — удалить аккаунт 🔒
 
 Удаляет пользователя и каскадом: профиль, прогресс, сообщения чата, шортсы (с файлами), лайки
-(счётчики `likesCount` у шортсов пересчитываются), аватар. Ответ `204`. Необратимо — спросите подтверждение в UI.
+(счётчики `likesCount` у шортсов пересчитываются), аватар. Ответ `204`. Необратимо — спроси подтверждение в UI.
+
+**Не проверяй на демо-аккаунтах**, они общие. Зарегистрируй свой.
 
 ---
 
 ## Вход через GitHub (PKCE)
 
-Работает, если на сервере заданы `GITHUB_CLIENT_ID` и `GITHUB_CLIENT_SECRET` (см. README), иначе `501`.
+На общем сервере включён. PKCE нужен, чтобы перехваченный код никто не смог обменять на токены: обменять его может только тот, кто знает `code_verifier`.
 
 ```
-App                         Learnly API                         GitHub
- │ 1. verifier = random(32)    │                                   │
- │    challenge = B64URL(SHA256(verifier))                         │
- │ 2. ASWebAuthenticationSession                                    │
- │ ── GET /auth/github/authorize?code_challenge=…&redirect_to=learnly://auth-callback ─▶
- │                             │ ── 302 github.com/login/oauth/authorize ─▶
- │                             │ ◀── GET /auth/github/callback?code=…&state=… ──
- │ ◀── 302 learnly://auth-callback?code=APPCODE ──                │
- │ 3. POST /auth/github/token { code: APPCODE, codeVerifier: verifier }
- │ ◀── 200 Session                                                 │
+Приложение                        Сервер Learnly                      GitHub
+ 1 │ придумать code_verifier         │                                  │
+   │ посчитать code_challenge        │                                  │
+ 2 ├─ открыть /auth/github/authorize ▶                                  │
+   │  с code_challenge               ├─ редирект на вход ──────────────▶│
+   │                                 │◀─ возврат на /auth/github/callback
+ 3 │◀─ learnly://auth-callback?code=…┤                                  │
+ 4 ├─ POST /auth/github/token ──────▶│                                  │
+   │  с code и code_verifier         │                                  │
+   │◀─ сессия с токенами ────────────┤                                  │
 ```
+
+Что делает приложение:
+
+1. Генерирует `code_verifier` — случайную строку от 43 до 128 символов (например, 32 случайных байта в BASE64URL). Хранит её у себя до шага 4.
+2. Считает `code_challenge = BASE64URL(SHA256(code_verifier))`. BASE64URL — это обычный Base64, где `+` заменён на `-`, `/` на `_`, а `=` в конце убраны.
+3. Открывает `authorize` в `ASWebAuthenticationSession` с `callbackURLScheme: "learnly"` и получает `learnly://auth-callback?code=…`.
+4. Меняет `code` и `code_verifier` на токены.
+
+Проверь свой код на готовой паре:
+
+| | |
+| --- | --- |
+| `code_verifier` | `dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk` |
+| `code_challenge` | `E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM` |
 
 ### `GET /api/v1/auth/github/authorize`
 
+```
+https://learnly-backend-ydxa.onrender.com/api/v1/auth/github/authorize?redirect_to=learnly://auth-callback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256
+```
+
 | Параметр | Обязателен | Значение |
 | --- | --- | --- |
-| `code_challenge` | да | `BASE64URL(SHA256(code_verifier))` без `=`, 43+ символа |
+| `code_challenge` | да | из шага 2 |
 | `code_challenge_method` | нет | только `S256` |
-| `redirect_to` | нет | `learnly://auth-callback` (список — `OAUTH_ALLOWED_REDIRECTS`) |
+| `redirect_to` | нет | только `learnly://auth-callback` |
 
-Ответ — `302` на GitHub. В конце браузер вернётся на `learnly://auth-callback?code=...`
-или `learnly://auth-callback?error=access_denied`, если пользователь отказался.
+Ответ — редирект `303` на GitHub. После входа браузер вернётся на `learnly://auth-callback?code=…`, а если пользователь отказался — на `learnly://auth-callback?error=access_denied`.
+
+`501` значит, что на сервере не заданы ключи GitHub, см. [SERVER.md](SERVER.md#вход-через-github).
 
 ### `GET /api/v1/auth/github/callback`
 
-Сюда возвращает GitHub. Клиент этот адрес не вызывает, но его нужно указать в настройках OAuth App.
+Сюда возвращает GitHub. Приложение этот адрес не вызывает.
 
 ### `POST /api/v1/auth/github/token`
 
 ```json
-{ "code": "<code из learnly://auth-callback>", "codeVerifier": "<исходный verifier>" }
+{ "code": "<code из learnly://auth-callback>", "codeVerifier": "<code_verifier из шага 1>" }
 ```
 
-Ответ `200` — сессия. Код одноразовый и живёт 5 минут. `400` — код неверный/истёк или verifier не подходит.
-Если аккаунт с таким email уже есть, GitHub к нему привязывается.
+Ответ `200` — [сессия](#сессия), как при обычном входе. `400` — код неверный или истёк, либо `codeVerifier` не подходит.
+
+Код одноразовый и живёт 5 минут. После любой неудачной попытки обмена вход нужно начать заново.
+
+Если аккаунт с таким email уже есть, GitHub привяжется к нему. Иначе создастся новый.
 
 ---
 
@@ -216,7 +243,7 @@ App                         Learnly API                         GitHub
   "id": "00000000-0000-4000-8000-000000000001",
   "email": "alice@learnly.test",
   "displayName": "Алиса",
-  "avatarUrl": "http://localhost:8080/files/avatars/00000000-0000-4000-8000-000000000001/avatar-1a2b3c.jpg",
+  "avatarUrl": "https://learnly-backend-ydxa.onrender.com/files/avatars/00000000-0000-4000-8000-000000000001/avatar-1a2b3c.jpg",
   "hasPassword": true,
   "githubLinked": false,
   "createdAt": "2026-11-27T12:50:50Z"
@@ -239,7 +266,7 @@ App                         Learnly API                         GitHub
 Имя файла меняется при каждой загрузке, так что `AsyncImage` сразу покажет новую картинку.
 
 ```bash
-curl -X PUT http://localhost:8080/api/v1/me/avatar \
+curl -X PUT https://learnly-backend-ydxa.onrender.com/api/v1/me/avatar \
   -H "Authorization: Bearer $TOKEN" \
   -F "file=@avatar.jpg;type=image/jpeg"
 ```
@@ -274,7 +301,7 @@ curl -X PUT http://localhost:8080/api/v1/me/avatar \
       "title": "SwiftUI с нуля",
       "description": "Строим интерфейсы декларативно: View, модификаторы, состояние, списки и навигация.",
       "category": "ios",
-      "coverUrl": "http://localhost:8080/files/covers/00000000-0000-4000-8000-000000000101.jpg",
+      "coverUrl": "https://learnly-backend-ydxa.onrender.com/files/covers/00000000-0000-4000-8000-000000000101.jpg",
       "lessonsCount": 6,
       "totalDurationSec": 2775,
       "createdAt": "2026-11-27T12:50:50Z"
@@ -294,7 +321,7 @@ curl -X PUT http://localhost:8080/api/v1/me/avatar \
   "title": "SwiftUI с нуля",
   "description": "…",
   "category": "ios",
-  "coverUrl": "http://localhost:8080/files/covers/00000000-0000-4000-8000-000000000101.jpg",
+  "coverUrl": "https://learnly-backend-ydxa.onrender.com/files/covers/00000000-0000-4000-8000-000000000101.jpg",
   "createdAt": "2026-11-27T12:50:50Z",
   "lessons": [
     {
@@ -318,7 +345,7 @@ curl -X PUT http://localhost:8080/api/v1/me/avatar \
 }
 ```
 
-`hlsUrl` отдавайте в `AVPlayer(url:)`. Видео уроков идёт с CDN Apple, сервер его не хранит.
+`hlsUrl` отдавай в `AVPlayer(url:)`. Это тестовые потоки Apple, поэтому `durationSec` примерная: настоящую длину бери у плеера.
 
 ### `PUT /api/v1/lessons/{lessonId}/progress` 🔒 — сохранить прогресс
 
@@ -333,7 +360,7 @@ curl -X PUT http://localhost:8080/api/v1/me/avatar \
 
 ### `GET /api/v1/me/progress` 🔒 — «Продолжить просмотр»
 
-Массив (без пагинации, до 30) начатых уроков, свежие сверху — всё для карточки «Продолжить»:
+Массив (без пагинации, до 30) уроков, которые пользователь открывал, свежие сверху. Пройденные тоже приходят, у них `completed: true`:
 
 ```json
 [
@@ -345,7 +372,7 @@ curl -X PUT http://localhost:8080/api/v1/me/avatar \
     "hlsUrl": "https://…/main.m3u8",
     "courseId": "00000000-0000-4000-8000-000000000101",
     "courseTitle": "SwiftUI с нуля",
-    "coverUrl": "http://localhost:8080/files/covers/00000000-0000-4000-8000-000000000101.jpg",
+    "coverUrl": "https://learnly-backend-ydxa.onrender.com/files/covers/00000000-0000-4000-8000-000000000101.jpg",
     "positionSec": 95,
     "completed": false,
     "updatedAt": "2026-11-27T12:50:50Z"
@@ -385,7 +412,9 @@ curl -X PUT http://localhost:8080/api/v1/me/avatar \
 Текст обрезается по краям, длина 1–1000. Автор — всегда владелец токена (написать от чужого имени нельзя).
 Ответ `201` — сообщение; оно же сразу приходит всем подписчикам WebSocket этого урока (включая отправителя).
 
-### WebSocket `ws://localhost:8080/api/v1/lessons/{lessonId}/chat` 🔒
+### WebSocket чата
+
+`wss://learnly-backend-ydxa.onrender.com/api/v1/lessons/{lessonId}/chat` 🔒
 
 Авторизация: заголовок `Authorization: Bearer <token>` (в `URLRequest`) или параметр `?access_token=<token>`.
 
@@ -409,12 +438,12 @@ curl -X PUT http://localhost:8080/api/v1/me/avatar \
 ```
 
 - Подписчик получает события **только своего урока**.
-- Сервер шлёт ping каждые 25 секунд. При обрыве — переподключитесь и догрузите историю через GET.
-- Свои сообщения тоже приходят как `message.created` — дедуплицируйте по `id`.
+- Сервер шлёт ping каждые 25 секунд. При обрыве — переподключись и догрузи историю через GET.
+- Свои сообщения тоже приходят как `message.created` — убирай дубли по `id`.
 
 Проверить из терминала (нужен `websocat`):
 ```bash
-websocat "ws://localhost:8080/api/v1/lessons/00000000-0000-4000-8000-000000001001/chat?access_token=$TOKEN"
+websocat "wss://learnly-backend-ydxa.onrender.com/api/v1/lessons/00000000-0000-4000-8000-000000001001/chat?access_token=$TOKEN"
 ```
 
 ---
@@ -430,7 +459,7 @@ websocat "ws://localhost:8080/api/v1/lessons/00000000-0000-4000-8000-00000000100
   "items": [
     {
       "id": "00000000-0000-4000-8000-000000005012",
-      "videoUrl": "http://localhost:8080/files/shorts/00000000-0000-4000-8000-000000000003/short-12.mp4",
+      "videoUrl": "https://learnly-backend-ydxa.onrender.com/files/shorts/00000000-0000-4000-8000-000000000003/short-12.mp4",
       "caption": "Как я готовлюсь к код-ревью",
       "likesCount": 0,
       "likedByMe": false,
@@ -450,11 +479,11 @@ websocat "ws://localhost:8080/api/v1/lessons/00000000-0000-4000-8000-00000000100
 
 | Поле | Обязательно | Правила |
 | --- | --- | --- |
-| `video` | да | `video/mp4` или `video/quicktime`, до 50 МБ (рекомендуем ≤ 60 с, 720p) |
+| `video` | да | `video/mp4` или `video/quicktime`, до 50 МБ (лучше ≤ 60 с, 720p) |
 | `caption` | нет | до 300 символов |
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/shorts \
+curl -X POST https://learnly-backend-ydxa.onrender.com/api/v1/shorts \
   -H "Authorization: Bearer $TOKEN" \
   -F "video=@clip.mp4;type=video/mp4" \
   -F "caption=Мой первый шортс"
@@ -462,6 +491,8 @@ curl -X POST http://localhost:8080/api/v1/shorts \
 
 Ответ `201` — объект шортса. Файл сохраняется в `shorts/<user_id>/<short_id>.mp4`: путь строит сервер,
 поэтому записать в чужую папку невозможно. Ошибки: `413`, `415`, `400`.
+
+Загруженные видео и аватары пропадают, когда общий сервер засыпает или обновляется.
 
 ### `DELETE /api/v1/shorts/{shortId}` 🔒
 
@@ -475,8 +506,8 @@ curl -X POST http://localhost:8080/api/v1/shorts \
 { "shortId": "00000000-0000-4000-8000-000000005001", "liked": true, "likesCount": 3 }
 ```
 
-Повторный вызов снимет лайк (`liked: false`, `likesCount: 2`). Для отзывчивого UI меняйте состояние
-оптимистично и сверяйтесь с ответом.
+Повторный вызов снимет лайк (`liked: false`, `likesCount: 2`). Для отзывчивого UI меняй состояние
+оптимистично и сверяйся с ответом.
 
 ---
 
@@ -500,5 +531,9 @@ curl -X POST http://localhost:8080/api/v1/shorts \
 | Метод | Описание |
 | --- | --- |
 | `GET /health` | `{"status":"ok"}` |
-| `GET /docs` | Swagger UI |
+| `GET /docs/` | Swagger |
 | `GET /openapi.yaml` | Спецификация OpenAPI 3 |
+| `POST /graphql` | GraphQL, см. [GRAPHQL.md](GRAPHQL.md) |
+| `GET /graphiql/` | GraphiQL |
+| `GET /schema.graphql` | Схема GraphQL |
+| `GET /reset-password?token=…` | Страница из письма сброса пароля |

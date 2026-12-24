@@ -20,6 +20,8 @@ tags:
     description: Короткие вертикальные видео и лайки
   - name: Files
     description: Публичные файлы (обложки, аватары, видео шортсов)
+  - name: GraphQL
+    description: Курсы, чат, шортсы и профиль одним эндпоинтом
   - name: Service
     description: Служебные методы
 
@@ -37,6 +39,29 @@ paths:
                 type: object
                 properties:
                   status: { type: string, example: ok }
+
+  /graphql:
+    post:
+      tags: [GraphQL]
+      summary: Запрос GraphQL
+      description: Удобнее пробовать в [GraphiQL](/graphiql/). Схема — [/schema.graphql](/schema.graphql).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string }
+                operationName: { type: string }
+                variables: { type: object }
+            example: { query: '{ courses(first: 3) { edges { node { id title } } } }' }
+      responses:
+        '200': { description: 'Ответ `data`, ошибки запроса — в массиве `errors`' }
+        '400': { description: Тело не похоже на запрос GraphQL }
+        '401': { description: 'Нет токена или он истёк, код `UNAUTHENTICATED`' }
 
   /api/v1/auth/signup:
     post:
@@ -91,7 +116,7 @@ paths:
       summary: Обновление токенов по refresh-токену
       description: |
         Refresh-токен одноразовый: после успешного вызова старый перестаёт работать,
-        в ответе приходит новая пара токенов. Сохраните новый `refreshToken`.
+        в ответе приходит новая пара токенов. Сохрани новый `refreshToken`.
       requestBody:
         required: true
         content:
@@ -131,8 +156,7 @@ paths:
         Всегда отвечает `202`, даже если email не найден. Письмо содержит ссылку
         `https://<сервер>/reset-password?token=...` и сам токен, токен живёт 1 час. Страница по ссылке
         открывает приложение через `learnly://reset-password?token=...`.
-        С `BREVO_API_KEY` письмо приходит на настоящую почту, в Docker — в Mailpit (http://localhost:8025),
-        иначе печатается в лог сервера.
+        Адреса демо-аккаунтов ненастоящие, проверяй на аккаунте со своей почтой.
       requestBody:
         required: true
         content:
@@ -180,6 +204,7 @@ paths:
       description: |
         Удаляет пользователя, профиль, прогресс, сообщения, шортсы, лайки (счётчики лайков пересчитываются)
         и все файлы пользователя (аватар, видео). Действие необратимо.
+        Не проверяй на демо-аккаунтах, они общие: зарегистрируй свой.
       security: [{ bearerAuth: [] }]
       responses:
         '204': { description: Аккаунт удалён }
@@ -190,11 +215,11 @@ paths:
       tags: [GitHub OAuth]
       summary: Шаг 1 — начать вход через GitHub
       description: |
-        Открывайте этот адрес в `ASWebAuthenticationSession` (callbackURLScheme `learnly`).
+        Открывай этот адрес в `ASWebAuthenticationSession` (callbackURLScheme `learnly`).
         Сервер перенаправит на github.com, а после входа — на `redirect_to?code=<код>`
         (или `redirect_to?error=...`, если пользователь отменил вход).
 
-        Требует настроенных `GITHUB_CLIENT_ID` и `GITHUB_CLIENT_SECRET`, иначе отвечает `501`.
+        Swagger этот метод не выполнит: редирект на github.com нужно открывать в браузере.
       parameters:
         - name: redirect_to
           in: query
@@ -209,7 +234,7 @@ paths:
           in: query
           schema: { type: string, enum: [S256], default: S256 }
       responses:
-        '302': { description: Редирект на github.com }
+        '303': { description: Редирект на github.com }
         '400': { $ref: '#/components/responses/BadRequest' }
         '501':
           description: GitHub OAuth не настроен на сервере
@@ -226,7 +251,7 @@ paths:
         - { name: code, in: query, schema: { type: string } }
         - { name: state, in: query, required: true, schema: { type: string } }
       responses:
-        '302': { description: 'Редирект на learnly://auth-callback?code=...' }
+        '303': { description: 'Редирект на learnly://auth-callback?code=...' }
         '400': { $ref: '#/components/responses/BadRequest' }
 
   /api/v1/auth/github/token:
@@ -372,7 +397,7 @@ paths:
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/CourseSummary' }
-                  nextCursor: { type: string, nullable: true, description: Передайте в cursor, чтобы получить следующую страницу }
+                  nextCursor: { type: string, nullable: true, description: Передай в cursor, чтобы получить следующую страницу }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
@@ -497,7 +522,7 @@ paths:
       summary: WebSocket чата урока (ws://)
       description: |
         **Это WebSocket, Swagger его не вызовет.** Подключение:
-        `ws://localhost:8080/api/v1/lessons/{lessonId}/chat` с заголовком
+        `wss://learnly-backend-ydxa.onrender.com/api/v1/lessons/{lessonId}/chat` с заголовком
         `Authorization: Bearer <accessToken>` (или параметром `?access_token=<token>`).
 
         События сервера (JSON-текст):
@@ -675,7 +700,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Unauthorized:
-      description: Нет токена, токен неверный или истёк (обновите через /auth/refresh)
+      description: Нет токена, токен неверный или истёк (обнови через /auth/refresh)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -726,7 +751,7 @@ components:
       type: object
       required: [accessToken, tokenType, expiresIn, expiresAt, refreshToken, user]
       properties:
-        accessToken: { type: string, description: 'JWT, передавайте в Authorization: Bearer' }
+        accessToken: { type: string, description: 'JWT, передавай в Authorization: Bearer' }
         tokenType: { type: string, example: bearer }
         expiresIn: { type: integer, description: Время жизни access-токена в секундах, example: 3600 }
         expiresAt: { type: string, format: date-time }
@@ -761,7 +786,7 @@ components:
         title: { type: string, example: SwiftUI с нуля }
         description: { type: string }
         category: { $ref: '#/components/schemas/Category' }
-        coverUrl: { type: string, format: uri, example: 'http://localhost:8080/files/covers/00000000-0000-4000-8000-000000000101.jpg' }
+        coverUrl: { type: string, format: uri, example: 'https://learnly-backend-ydxa.onrender.com/files/covers/00000000-0000-4000-8000-000000000101.jpg' }
         lessonsCount: { type: integer, example: 6 }
         totalDurationSec: { type: integer, example: 2890 }
         createdAt: { type: string, format: date-time }
@@ -835,7 +860,7 @@ components:
       required: [id, videoUrl, likesCount, likedByMe, author]
       properties:
         id: { type: string, format: uuid }
-        videoUrl: { type: string, format: uri, example: 'http://localhost:8080/files/shorts/00000000-0000-4000-8000-000000000003/short-01.mp4' }
+        videoUrl: { type: string, format: uri, example: 'https://learnly-backend-ydxa.onrender.com/files/shorts/00000000-0000-4000-8000-000000000003/short-01.mp4' }
         caption: { type: string, nullable: true }
         likesCount: { type: integer, example: 2 }
         likedByMe: { type: boolean }

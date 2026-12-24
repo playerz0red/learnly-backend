@@ -71,7 +71,7 @@ mutation SaveProgress($lessonId: ID!, $positionSec: Int!, $completed: Boolean) {
 }
 ```
 
-**4. Продолжить просмотр.** Начатые уроки, свежие сверху.
+**4. Продолжить просмотр.** Уроки, которые пользователь открывал, свежие сверху. Пройденные тоже приходят, у них `completed: true`.
 
 ```graphql
 query ContinueWatching {
